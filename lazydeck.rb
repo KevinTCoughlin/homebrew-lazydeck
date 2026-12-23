@@ -51,6 +51,7 @@ class Lazydeck < Formula
       fi
       export LAZYDECK_PYTHON_DIR="$runtime"
       export UV_PROJECT_ENVIRONMENT="#{var}/lazydeck/venv"
+      export LAZYDECK_UV="${LAZYDECK_UV:-#{Formula["uv"].opt_bin}/uv}"
       exec "#{libexec}/lazydeck-bin" "$@"
     EOS
   end
@@ -61,6 +62,7 @@ class Lazydeck < Formula
   service do
     run [opt_bin/"lazydeck", "serve"]
     keep_alive crashed: true
+    environment_variables PATH: std_service_path_env
     log_path var/"log/lazydeck.log"
     error_log_path var/"log/lazydeck.error.log"
   end
