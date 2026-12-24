@@ -104,4 +104,73 @@ Dir.mktmpdir("lazydeck-formula-test-") do |tmp|
   )
 end
 
+Dir.mktmpdir("lazydeck-formula-race-test-") do |tmp|
+  root = Pathname.new(tmp)
+  stage = root/"stage"
+  prefix = root/"prefix"
+  var_dir = root/"var"
+  (stage/"python/vendor/devkit_client").mkpath
+  (stage/"python/cli.py").write("print('ok')\n")
+  (stage/"python/pyproject.toml").write("[project]\nname='lazydeck'\n")
+  (stage/"python/uv.lock").write("version = 1\n")
+  40.times { |i| (stage/"python/vendor/devkit_client/mod_#{i}.py").write("# padding\n" * 256) }
+  (stage/"lazydeck").write(<<~SH)
+    #!/bin/sh
+    set -eu
+    test -f "$LAZYDECK_PYTHON_DIR/cli.py"
+    test -f "$LAZYDECK_PYTHON_DIR/pyproject.toml"
+    test -f "$LAZYDECK_PYTHON_DIR/uv.lock"
+    test -f "$LAZYDECK_PYTHON_DIR/vendor/devkit_client/mod_39.py"
+    test "$(cat "$LAZYDECK_PYTHON_DIR/.lazydeck-version")" = "#{formula.version}"
+  SH
+  FileUtils.chmod(0o755, stage/"lazydeck")
+
+  formula.define_singleton_method(:prefix) { prefix }
+  formula.define_singleton_method(:var) { var_dir }
+
+  prefix.mkpath
+  Pathname.activate_extensions!
+  Dir.chdir(stage) { formula.install }
+  wrapper = prefix/"bin/lazydeck"
+  FileUtils.chmod(0o755, wrapper)
+
+  race_errors = []
+  5.times do |round|
+    # Simulate an upgrade from an older version where $runtime exists with a stale stamp.
+    runtime_dir = var_dir/"lazydeck/python"
+    FileUtils.rm_rf(var_dir/"lazydeck")
+    runtime_dir.mkpath
+    (runtime_dir/".lazydeck-version").write("0.0.1\n")
+
+    threads = 8.times.map do
+      Thread.new do
+        _out, err, status = Open3.capture3(wrapper.to_s, "serve")
+        status.success? ? nil : "round #{round}: exit=#{status.exitstatus} stderr=#{err.inspect}"
+      end
+    end
+    race_errors.concat(threads.map(&:value).compact)
+  end
+
+  leftovers = Dir.glob((var_dir/"lazydeck/{.python-refresh.lock,python.tmp.*,python.old.*}").to_s)
+  check(
+    "concurrent wrapper invocations safely refresh runtime python bridge",
+    race_errors.empty? && leftovers.empty?,
+    "errors=#{race_errors.first(3).inspect} (total #{race_errors.size}), leftovers=#{leftovers.inspect}",
+    failures,
+  )
+
+  # Stale lock left by a crashed process should be reclaimed rather than wedging startup.
+  FileUtils.rm_rf(var_dir/"lazydeck")
+  stale_lock = var_dir/"lazydeck/.python-refresh.lock"
+  stale_lock.mkpath
+  (stale_lock/"pid").write("999999\n")
+  _out3, err3, status3 = Open3.capture3(wrapper.to_s, "serve")
+  check(
+    "wrapper reclaims stale refresh lock from a dead PID",
+    status3.success? && !stale_lock.exist? && (var_dir/"lazydeck/python/cli.py").exist?,
+    "exit=#{status3.exitstatus} stderr=#{err3.inspect} lock_exists=#{stale_lock.exist?}",
+    failures,
+  )
+end
+
 exit(failures.empty? ? 0 : 1)
