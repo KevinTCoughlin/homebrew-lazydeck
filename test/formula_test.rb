@@ -197,6 +197,67 @@ Dir.mktmpdir("lazydeck-formula-race-test-") do |tmp|
     "errors=#{stale_race_errors.first(3).inspect}, nested=#{stale_nested.first(3).inspect}, leftovers=#{stale_leftovers.inspect}",
     failures,
   )
+
+  # A lock held by a live process owned by another user (e.g. PID 1, where
+  # kill -0 fails with EPERM) must not be mistaken for a dead PID and stolen.
+  if Process.uid != 0
+    FileUtils.rm_rf(var_dir/"lazydeck")
+    stale_lock.mkpath
+    (stale_lock/"pid").write("1\n")
+    minimal_env = { "PATH" => "/usr/bin:/bin:/usr/sbin:/sbin" }
+    still_waiting = false
+    lock_preserved = false
+    completed = false
+    Open3.popen3(minimal_env, wrapper.to_s, "serve") do |stdin, stdout, stderr, wait_thr|
+      stdin.close
+      sleep 0.35
+      still_waiting = wait_thr.alive?
+      lock_preserved = (stale_lock/"pid").exist? && (stale_lock/"pid").read.strip == "1"
+      FileUtils.rm_rf(stale_lock)
+      finished = wait_thr.join(5)
+      if finished
+        completed = wait_thr.value.success?
+      else
+        Process.kill("TERM", wait_thr.pid) rescue nil
+        wait_thr.join(2)
+      end
+      stdout.read
+      stderr.read
+    end
+    check(
+      "wrapper waits instead of stealing a live cross-user lock (EPERM on kill -0)",
+      still_waiting && lock_preserved && completed && (var_dir/"lazydeck/python/cli.py").exist?,
+      "still_waiting=#{still_waiting} lock_preserved=#{lock_preserved} completed=#{completed}",
+      failures,
+    )
+  end
+
+  # A corrupt PID of 0 must be reclaimed rather than wedging forever because
+  # kill -0 0 signals the caller's own process group and always succeeds.
+  FileUtils.rm_rf(var_dir/"lazydeck")
+  stale_lock.mkpath
+  (stale_lock/"pid").write("0\n")
+  zero_ok = false
+  zero_timed_out = false
+  zero_err = ""
+  Open3.popen3(wrapper.to_s, "serve") do |stdin, stdout, stderr, wait_thr|
+    stdin.close
+    if wait_thr.join(5)
+      zero_ok = wait_thr.value.success?
+    else
+      zero_timed_out = true
+      Process.kill("TERM", wait_thr.pid) rescue nil
+      wait_thr.join(2)
+    end
+    stdout.read
+    zero_err = stderr.read
+  end
+  check(
+    "wrapper reclaims corrupt zero-PID lock instead of hanging on kill -0 0",
+    !zero_timed_out && zero_ok && !stale_lock.exist? && (var_dir/"lazydeck/python/cli.py").exist?,
+    "timed_out=#{zero_timed_out} ok=#{zero_ok} lock_exists=#{stale_lock.exist?} stderr=#{zero_err.inspect}",
+    failures,
+  )
 end
 
 exit(failures.empty? ? 0 : 1)

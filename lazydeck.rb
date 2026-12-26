@@ -79,6 +79,13 @@ class Lazydeck < Formula
         trap 'cleanup; trap - INT; kill -INT $$' INT
         trap 'cleanup; trap - TERM; kill -TERM $$' TERM
 
+        pid_alive() {
+          case "$1" in
+            ""|0*|*[!0-9]*) return 1 ;;
+          esac
+          kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1
+        }
+
         attempts=0
         last_pid=""
         while ! mkdir "$lock" 2>/dev/null; do
@@ -88,22 +95,20 @@ class Lazydeck < Formula
             attempts=0
           fi
           case "$lock_pid" in
-            ""|*[!0-9]*)
+            "")
               attempts=$((attempts + 1))
               if [ "$attempts" -ge 200 ]; then
                 if mkdir "$reclaim" 2>/dev/null; then
                   reclaim_owned=1
                   cur_pid="$(cat "$lock/pid" 2>/dev/null || true)"
-                  case "$cur_pid" in
-                    ""|*[!0-9]*)
-                      rm -rf "$lock"
-                      if mkdir "$lock" 2>/dev/null; then
-                        lock_owned=1
-                        printf '%s\n' "$$" > "$lock/pid.tmp.$$"
-                        mv "$lock/pid.tmp.$$" "$lock/pid"
-                      fi
-                      ;;
-                  esac
+                  if [ -z "$cur_pid" ]; then
+                    rm -rf "$lock"
+                    if mkdir "$lock" 2>/dev/null; then
+                      lock_owned=1
+                      printf '%s\n' "$$" > "$lock/pid.tmp.$$"
+                      mv "$lock/pid.tmp.$$" "$lock/pid"
+                    fi
+                  fi
                   reclaim_owned=0
                   rm -rf "$reclaim"
                   if [ "$lock_owned" -eq 1 ]; then
@@ -119,11 +124,11 @@ class Lazydeck < Formula
               fi
               ;;
             *)
-              if ! kill -0 "$lock_pid" 2>/dev/null; then
+              if ! pid_alive "$lock_pid"; then
                 if mkdir "$reclaim" 2>/dev/null; then
                   reclaim_owned=1
                   cur_pid="$(cat "$lock/pid" 2>/dev/null || true)"
-                  if [ "$cur_pid" = "$lock_pid" ] && ! kill -0 "$cur_pid" 2>/dev/null; then
+                  if [ "$cur_pid" = "$lock_pid" ] && ! pid_alive "$cur_pid"; then
                     rm -rf "$lock"
                     if mkdir "$lock" 2>/dev/null; then
                       lock_owned=1
