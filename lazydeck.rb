@@ -7,21 +7,21 @@ class Lazydeck < Formula
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/KevinTCoughlin/lazydeck/releases/download/v0.6.6/lazydeck_0.6.6_darwin_arm64.tar.gz"
-      sha256 "df5f409d3bbeaf6da561c0b5efa7b0ab65ab6996ac9f7608272ca6a76c393536"
+      url "https://github.com/KevinTCoughlin/lazydeck/releases/download/v0.6.7/lazydeck_0.6.7_darwin_arm64.tar.gz"
+      sha256 "42472014077aadbe46a16cc8f816294975ba8a2e069478542d99eb9d3bf79715"
     else
-      url "https://github.com/KevinTCoughlin/lazydeck/releases/download/v0.6.6/lazydeck_0.6.6_darwin_amd64.tar.gz"
-      sha256 "78182ec8e1474db93321d4600bf1657f3d81d017c12d13c24869333273103c79"
+      url "https://github.com/KevinTCoughlin/lazydeck/releases/download/v0.6.7/lazydeck_0.6.7_darwin_amd64.tar.gz"
+      sha256 "737c1bf0fbc167bb5650b7f0c881a2a2b2e912efb949fa19e1192e0bc261b517"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/KevinTCoughlin/lazydeck/releases/download/v0.6.6/lazydeck_0.6.6_linux_arm64.tar.gz"
-      sha256 "a1f21848dee512c2b5d7c07f70d18c1522b26f89e94f69f44073c718c0fc1966"
+      url "https://github.com/KevinTCoughlin/lazydeck/releases/download/v0.6.7/lazydeck_0.6.7_linux_arm64.tar.gz"
+      sha256 "58307e66379746ce6c3bc9085cb1172e25460ff3a93e2c4ea94657ec0ced5b7a"
     else
-      url "https://github.com/KevinTCoughlin/lazydeck/releases/download/v0.6.6/lazydeck_0.6.6_linux_amd64.tar.gz"
-      sha256 "a6ed1621ab7d7138547d15b7a97a5c86f49ef981b60900f865fab28ce7c9fe23"
+      url "https://github.com/KevinTCoughlin/lazydeck/releases/download/v0.6.7/lazydeck_0.6.7_linux_amd64.tar.gz"
+      sha256 "988a4662f650e145b5620f430055f5ee5b6d23397e28ca3bd6a453d8c214ac3c"
     end
   end
 
