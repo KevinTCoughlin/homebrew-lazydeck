@@ -49,29 +49,9 @@ class Lazydeck < Formula
       if [ "$(cat "$runtime/.lazydeck-version" 2>/dev/null)" != "#{version}" ]; then
         mkdir -p "$runtime_parent"
         lock="$runtime_parent/.python-refresh.lock"
-        attempts=0
-        while ! mkdir "$lock" 2>/dev/null; do
-          if [ -f "$lock/pid" ]; then
-            lock_pid="$(cat "$lock/pid" 2>/dev/null || true)"
-            case "$lock_pid" in
-              ""|*[!0-9]*) ;;
-              *)
-                if ! kill -0 "$lock_pid" 2>/dev/null; then
-                  rm -rf "$lock"
-                  continue
-                fi
-                ;;
-            esac
-          fi
-          attempts=$((attempts + 1))
-          if [ "$attempts" -ge 200 ]; then
-            rm -rf "$lock"
-            attempts=0
-            continue
-          fi
-          sleep 0.05 2>/dev/null || sleep 1
-        done
-        printf '%s\n' "$$" > "$lock/pid"
+        reclaim="$runtime_parent/.python-refresh.reclaim"
+        lock_owned=0
+        reclaim_owned=0
         staging=""
         old=""
         cleanup() {
@@ -84,11 +64,98 @@ class Lazydeck < Formula
             fi
             rm -rf "$old"
           fi
-          rm -rf "$lock"
+          if [ "$lock_owned" -eq 1 ]; then
+            lock_owned=0
+            if [ ! -f "$lock/pid" ] || [ "$(cat "$lock/pid" 2>/dev/null || true)" = "$$" ]; then
+              rm -rf "$lock"
+            fi
+          fi
+          if [ "$reclaim_owned" -eq 1 ]; then
+            reclaim_owned=0
+            rm -rf "$reclaim"
+          fi
         }
         trap cleanup EXIT
         trap 'cleanup; trap - INT; kill -INT $$' INT
         trap 'cleanup; trap - TERM; kill -TERM $$' TERM
+
+        attempts=0
+        last_pid=""
+        while ! mkdir "$lock" 2>/dev/null; do
+          lock_pid="$(cat "$lock/pid" 2>/dev/null || true)"
+          if [ "$lock_pid" != "$last_pid" ]; then
+            last_pid="$lock_pid"
+            attempts=0
+          fi
+          case "$lock_pid" in
+            ""|*[!0-9]*)
+              attempts=$((attempts + 1))
+              if [ "$attempts" -ge 200 ]; then
+                if mkdir "$reclaim" 2>/dev/null; then
+                  reclaim_owned=1
+                  cur_pid="$(cat "$lock/pid" 2>/dev/null || true)"
+                  case "$cur_pid" in
+                    ""|*[!0-9]*)
+                      rm -rf "$lock"
+                      if mkdir "$lock" 2>/dev/null; then
+                        lock_owned=1
+                        printf '%s\n' "$$" > "$lock/pid.tmp.$$"
+                        mv "$lock/pid.tmp.$$" "$lock/pid"
+                      fi
+                      ;;
+                  esac
+                  reclaim_owned=0
+                  rm -rf "$reclaim"
+                  if [ "$lock_owned" -eq 1 ]; then
+                    break
+                  fi
+                  attempts=0
+                  continue
+                elif [ "$attempts" -ge 220 ]; then
+                  rm -rf "$reclaim"
+                  attempts=0
+                  continue
+                fi
+              fi
+              ;;
+            *)
+              if ! kill -0 "$lock_pid" 2>/dev/null; then
+                if mkdir "$reclaim" 2>/dev/null; then
+                  reclaim_owned=1
+                  cur_pid="$(cat "$lock/pid" 2>/dev/null || true)"
+                  if [ "$cur_pid" = "$lock_pid" ] && ! kill -0 "$cur_pid" 2>/dev/null; then
+                    rm -rf "$lock"
+                    if mkdir "$lock" 2>/dev/null; then
+                      lock_owned=1
+                      printf '%s\n' "$$" > "$lock/pid.tmp.$$"
+                      mv "$lock/pid.tmp.$$" "$lock/pid"
+                    fi
+                  fi
+                  reclaim_owned=0
+                  rm -rf "$reclaim"
+                  if [ "$lock_owned" -eq 1 ]; then
+                    break
+                  fi
+                  continue
+                fi
+                attempts=$((attempts + 1))
+                if [ "$attempts" -ge 200 ]; then
+                  rm -rf "$reclaim"
+                  attempts=0
+                  continue
+                fi
+              else
+                attempts=0
+              fi
+              ;;
+          esac
+          sleep 0.05 2>/dev/null || sleep 1
+        done
+        if [ "$lock_owned" -eq 0 ]; then
+          lock_owned=1
+          printf '%s\n' "$$" > "$lock/pid.tmp.$$"
+          mv "$lock/pid.tmp.$$" "$lock/pid"
+        fi
 
         if [ "$(cat "$runtime/.lazydeck-version" 2>/dev/null)" != "#{version}" ]; then
           staging="$runtime_parent/python.tmp.$$"
