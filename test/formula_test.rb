@@ -151,7 +151,7 @@ Dir.mktmpdir("lazydeck-formula-race-test-") do |tmp|
     race_errors.concat(threads.map(&:value).compact)
   end
 
-  leftovers = Dir.glob((var_dir/"lazydeck/{.python-refresh.lock,python.tmp.*,python.old.*}").to_s)
+  leftovers = Dir.glob((var_dir/"lazydeck/{.python-refresh.lock,.python-refresh.reclaim,python.tmp.*,python.old.*}").to_s)
   check(
     "concurrent wrapper invocations safely refresh runtime python bridge",
     race_errors.empty? && leftovers.empty?,
@@ -169,6 +169,32 @@ Dir.mktmpdir("lazydeck-formula-race-test-") do |tmp|
     "wrapper reclaims stale refresh lock from a dead PID",
     status3.success? && !stale_lock.exist? && (var_dir/"lazydeck/python/cli.py").exist?,
     "exit=#{status3.exitstatus} stderr=#{err3.inspect} lock_exists=#{stale_lock.exist?}",
+    failures,
+  )
+
+  # Concurrent invocations racing to reclaim the same dead-PID lock must serialize
+  # rather than deleting the winner's new lock and nesting python.tmp.* inside $runtime.
+  stale_race_errors = []
+  stale_nested = []
+  10.times do |round|
+    FileUtils.rm_rf(var_dir/"lazydeck")
+    stale_lock.mkpath
+    (stale_lock/"pid").write("999999\n")
+
+    threads = 8.times.map do
+      Thread.new do
+        _out, err, status = Open3.capture3(wrapper.to_s, "serve")
+        status.success? ? nil : "round #{round}: exit=#{status.exitstatus} stderr=#{err.inspect}"
+      end
+    end
+    stale_race_errors.concat(threads.map(&:value).compact)
+    stale_nested.concat(Dir.glob((var_dir/"lazydeck/python/python.tmp.*").to_s))
+  end
+  stale_leftovers = Dir.glob((var_dir/"lazydeck/{.python-refresh.lock,.python-refresh.reclaim,python.tmp.*,python.old.*}").to_s)
+  check(
+    "concurrent stale-lock reclamation serializes without corrupting runtime dir",
+    stale_race_errors.empty? && stale_nested.empty? && stale_leftovers.empty?,
+    "errors=#{stale_race_errors.first(3).inspect}, nested=#{stale_nested.first(3).inspect}, leftovers=#{stale_leftovers.inspect}",
     failures,
   )
 end
